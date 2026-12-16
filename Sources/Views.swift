@@ -27,19 +27,22 @@ struct Avatar: View {
     }
 }
 
-struct ContactPicker: UIViewControllerRepresentable {
-    var onPick: (CNContact) -> Void
-    func makeUIViewController(context: Context) -> CNContactPickerViewController {
+final class ContactPresenter: NSObject, CNContactPickerDelegate {
+    static let shared = ContactPresenter()
+    private var onPick: ((CNContact) -> Void)?
+    func present(_ onPick: @escaping (CNContact) -> Void) {
+        self.onPick = onPick
         let p = CNContactPickerViewController()
-        p.delegate = context.coordinator
-        return p
+        p.delegate = self
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
+              var top = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        top.present(p, animated: true)
     }
-    func updateUIViewController(_ vc: CNContactPickerViewController, context: Context) {}
-    func makeCoordinator() -> Coord { Coord(onPick) }
-    final class Coord: NSObject, CNContactPickerDelegate {
-        let onPick: (CNContact) -> Void
-        init(_ f: @escaping (CNContact) -> Void) { onPick = f }
-        func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) { onPick(contact) }
+    func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
+        let cb = onPick
+        onPick = nil
+        DispatchQueue.main.async { cb?(contact) }
     }
 }
 
@@ -270,7 +273,6 @@ struct EditView: View {
     @State var friend: Friend
     @State private var pick: PhotosPickerItem?
     @State private var confirmDelete = false
-    @State private var showPicker = false
 
     init(friend: Friend) { _friend = State(initialValue: friend) }
     var isNew: Bool { !store.friends.contains { $0.id == friend.id } }
@@ -287,7 +289,7 @@ struct EditView: View {
                         Spacer()
                     }
                     if friend.photo != nil { Button("Usuń zdjęcie", role: .destructive) { friend.photo = nil } }
-                    if isNew { Button("📇 Uzupełnij z kontaktów") { showPicker = true } }
+                    if isNew { Button("📇 Uzupełnij z kontaktów") { ContactPresenter.shared.present { c in apply(c) } } }
                 }
                 Section("Podstawy") {
                     TextField("Imię 💖", text: $friend.name)
@@ -370,7 +372,6 @@ struct EditView: View {
                     if let d = try? await item?.loadTransferable(type: Data.self), let ui = UIImage(data: d) { friend.photo = ui.squareJPEG() }
                 }
             }
-            .sheet(isPresented: $showPicker) { ContactPicker { c in apply(c); showPicker = false } }
             .confirmationDialog("Na pewno usunąć?", isPresented: $confirmDelete) {
                 Button("Usuń", role: .destructive) { store.delete(friend); dismiss() }
             }
