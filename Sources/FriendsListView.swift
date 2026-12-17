@@ -67,9 +67,16 @@ struct FriendsListView: View {
     }
 
     private var upcoming: [FriendEvent] {
-        let all = store.friends.flatMap { $0.events(horizonDays: 30) }
-            .filter { $0.kind == .birthday || $0.kind == .special }
-            .sorted { $0.date < $1.date }
+        var all: [FriendEvent] = []
+        for friend in store.friends {
+            let events = friend.events(horizonDays: 30)
+            for event in events {
+                if event.kind == .birthday || event.kind == .special {
+                    all.append(event)
+                }
+            }
+        }
+        all.sort { $0.date < $1.date }
         return Array(all.prefix(12))
     }
 
