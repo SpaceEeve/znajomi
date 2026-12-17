@@ -9,18 +9,39 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Generate app icon
+        run: |
+          ICON=Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          swift scripts/generate_icon.swift "$ICON"
+          test -f "$ICON"
+          if sips -g hasAlpha "$ICON" | grep -q "yes"; then
+            echo "Ikona ma kanał alpha - spłaszczam"
+            sips -s format jpeg -s formatOptions 100 "$ICON" --out /tmp/icon.jpg
+            sips -s format png /tmp/icon.jpg --out "$ICON"
+          fi
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
+
       - name: Install XcodeGen
         run: brew install xcodegen
+
       - name: Generate project
         run: xcodegen generate
+
       - name: Build
         run: |
           xcodebuild -project Znajomi.xcodeproj -scheme Znajomi -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP=build/Build/Products/Release-iphoneos/Znajomi.app
+          test -d "$APP"
+          plutil -p "$APP/Info.plist" | head -40
+          ls "$APP" | head -30
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/Znajomi.app Payload/
-          zip -r Znajomi.ipa Payload
+          cp -R "$APP" Payload/
+          zip -qr Znajomi.ipa Payload
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
